@@ -1,0 +1,67 @@
+# tests/test_api.py
+import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import create_engine
+from sqlalchemy.orm import sessionmaker
+
+from app.main import app
+from app.database import Base, get_db
+from app.core.config import settings
+
+# Создаём тестовую БД, используя нашу настройку из pytest.ini
+SQLALCHEMY_DATABASE_URL = settings.DATABASE_URL
+engine = create_engine(SQLALCHEMY_DATABASE_URL)
+TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
+
+# Фикстура для создания и очистки тестовой БД
+@pytest.fixture(scope="module")
+def db_session():
+    # Создаём таблицы для тестов
+    Base.metadata.create_all(bind=engine)
+    db = TestingSessionLocal()
+    try:
+        yield db
+    finally:
+        db.close()
+    # Очищаем базу после тестов
+    Base.metadata.drop_all(bind=engine)
+
+# Фикстура для замены реальной зависимости get_db на нашу тестовую сессию
+@pytest.fixture
+def client(db_session):
+    def _get_test_db():
+        try:
+            yield db_session
+        finally:
+            pass
+
+    app.dependency_overrides[get_db] = _get_test_db
+    with TestClient(app) as test_client:
+        yield test_client
+    app.dependency_overrides.clear()
+
+def test_predict_rating_endpoint(client):
+    """Тест: эндпоинт /predict_rating должен вернуть корректный ответ."""
+    test_payload = {"user_id": 1, "movie_id": 1}
+    response = client.post("/api/v1/predict_rating", json=test_payload)
+
+    assert response.status_code == 200
+    data = response.json()
+    assert "predicted_rating" in data
+    assert "request_id" in data
+    assert isinstance(data["predicted_rating"], float)
+
+def test_database_record_created(client, db_session):
+    """Тест: после запроса должна создаваться запись в базе данных."""
+    test_payload = {"user_id": 2, "movie_id": 2}
+    response = client.post("/api/v1/predict_rating", json=test_payload)
+    assert response.status_code == 200
+
+    # Проверяем, что запись с таким id появилась в БД
+    from app.models.user_action import UserAction
+    record_id = response.json()["request_id"]
+    db_record = db_session.query(UserAction).filter(UserAction.id == record_id).first()
+
+    assert db_record is not None
+    assert db_record.user_id == 2
+    assert db_record.movie_id == 2

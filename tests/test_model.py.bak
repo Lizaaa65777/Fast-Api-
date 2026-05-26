@@ -1,0 +1,20 @@
+# tests/test_model.py
+import pytest
+from app.models.model import load_model
+
+# Фикстура, которая загрузит модель один раз для всех тестов в этом файле
+@pytest.fixture(scope="session")
+def model():
+    return load_model()
+
+def test_model_loads(model):
+    """Тест: модель должна успешно загрузиться."""
+    assert model is not None
+
+def test_model_prediction_returns_float(model):
+    """Тест: предсказание модели должно быть числом с плавающей точкой в диапазоне 1-5."""
+    # Делаем тестовое предсказание для пользователя 1 и фильма 1
+    prediction = model.predict(1, 1).est
+    assert isinstance(prediction, float)
+    # Рейтинг по шкале MovieLens от 1 до 5
+    assert 1.0 <= prediction <= 5.0
